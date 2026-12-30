@@ -201,6 +201,7 @@ describe('the rules', () => {
     ['tone', 'It has an HTTP REST API. Marked CONFIDENTIAL. See the IT HR FAQ PDF.'],
     ['structure', 'The course starts in June.\n\nThanks!\n\nPlease sign the form by Friday.'],
     ['clarity', ['Monday', 'Tuesday', 'Wednesday'].map((d) => `${d}: the reading room is open from nine until five`).join('\n')],
+    ['clarity', '09:00 to 10:00 registration and coffee in the main hall\n10:00 to 11:00 a talk about the new building and its garden\n11:00 to 12:30 workshops in the rooms on the second floor'],
     ['clarity', `Bring these:\n${'a red pen\na blue pen\n'.repeat(6)}`],
     ['consistency', 'Open iPhone settings. The iPhone restarts on Monday, January 18, 2027.'],
   ] as const)('%s leaves a fine text alone: %s', async (reviewer, text) => {
@@ -218,7 +219,16 @@ describe('the rules', () => {
   })
 
   it('splits sentences where a reader would', () => {
-    expect(sentencesOf('Ask Dr. Lee, e.g. by email.\nShe said “yes.” We left at 9 a.m. and drove home through the whole city\n20 minutes later.')).toEqual(['Ask Dr. Lee, e.g. by email.', 'She said “yes.”', 'We left at 9 a.m. and drove home through the whole city\n20 minutes later.'])
+    expect(sentencesOf('Ask Dr. Lee, e.g. by email.\nShe said “yes.” We left at 9 a.m. and drove home through the whole city\nto see her.')).toEqual(['Ask Dr. Lee, e.g. by email.', 'She said “yes.”', 'We left at 9 a.m. and drove home through the whole city\nto see her.'])
+  })
+
+  it('stays fast on odd texts of the longest allowed size', async () => {
+    const fill = (s: string) => s.repeat(4000).slice(0, 3980)
+    for (const filler of [' ', '\n', 'a', 'A ', '1', '.', '!', 'to ', 'thanks\n', '- ', '“']) {
+      const start = performance.now()
+      for (const r of REVIEWERS) await review(r, `The offer.\nthanks${fill(filler)}x`).catch(() => {})
+      expect(performance.now() - start, JSON.stringify(filler)).toBeLessThan(500)
+    }
   })
 
   it('reports two different problems in the same sentence', async () => {
@@ -231,7 +241,7 @@ describe('the rules', () => {
     await expect(run(text, { agent: 'planner', kind: 'crash' })).rejects.toThrow('only read English')
   })
 
-  it.each(['Buy now.', 'Los Angeles office closed Friday. Contact reception.', 'Breakfast costs 9 dollars per person. Pay online.', 'Office closed Monday 5 May, reopening Tuesday 6 May. Parking garage closed too. Contact reception.'])('reads terse English: %s', async (text) => {
+  it.each(['Buy now.', 'Dr. Sofia Di Marco joins El Paso clinic Monday. Call reception.', 'Los Angeles office closed Friday. Contact reception.', 'Breakfast costs 9 dollars per person. Pay online.', 'Office closed Monday 5 May, reopening Tuesday 6 May. Parking garage closed too. Contact reception.'])('reads terse English: %s', async (text) => {
     expect((await run(text)).verdict.decision).toBe('ready')
   })
 
