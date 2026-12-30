@@ -38,6 +38,6 @@ Some choices behind that:
 ## Limits
 
 - Matching quotes shows that a problem is about words in the text. It doesn't show that the problem is real. That's what the judge agent is for.
-- The rules are simple and only know English. Text they can't read ends the run instead of passing every check.
+- The rules are simple and only know English. Text in another alphabet, and most text in a few common languages, ends the run instead of passing every check. Other languages can slip through and be called ready.
 - Nothing is saved, so a run can't continue after the page is closed.
 - With Claude, a run with every reviewer takes 7 calls, and at most 36 if everything needs every retry.
