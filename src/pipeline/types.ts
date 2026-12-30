@@ -49,9 +49,11 @@ export type Agents = {
 
 export type AgentEvent = { agent: AgentId; round: number; attempt: number; at: number } & (
   | { type: 'started' }
-  | { type: 'finished'; note: string }
+  | { type: 'finished'; note: string; plan?: Plan }
   | { type: 'failed'; error: string }
-  | { type: 'gave-up'; note: string }
+  /** Cut short because the run ended, through no fault of this agent. */
+  | { type: 'cancelled' }
+  | { type: 'gave-up'; error: string; note: string }
   | { type: 'sent-back'; note: string }
 )
 

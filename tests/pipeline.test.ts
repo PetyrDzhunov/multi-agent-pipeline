@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { withFault, type Fault } from '../src/pipeline/faults.ts'
 import { isQuoted, MAX_ATTEMPTS, runPipeline } from '../src/pipeline/graph.ts'
-import { ruleAgents } from '../src/pipeline/rules.ts'
+import { ruleAgents, sentencesOf } from '../src/pipeline/rules.ts'
 import { FatalError, REVIEWERS, type AgentEvent, type Agents } from '../src/pipeline/types.ts'
 import { SAMPLES } from '../src/samples.ts'
 
@@ -83,6 +83,29 @@ describe('when a reviewer fails', () => {
   })
 })
 
+describe('when the corrected report never comes', () => {
+  it('keeps the part of the first report that holds up', async () => {
+    const rules = ruleAgents()
+    const agents: Agents = { ...rules, review: async (task, signal) => {
+      if (task.reviewer !== 'tone') return rules.review(task, signal)
+      if (task.round) throw new Error('down')
+      return [{ quote: 'not in there', problem: 'x', fix: 'x', severity: 'high' }, ...await rules.review(task, signal)]
+    } }
+    const { verdict, of } = await run(launch, null, { agents })
+    expect(of('tone', 'gave-up')).toHaveLength(1)
+    expect(verdict).toMatchObject({ status: 'partial', unchecked: [], dropped: 1 })
+    expect(verdict.findings.filter((f) => f.reviewer === 'tone')).toHaveLength(3)
+  })
+})
+
+describe('when an agent returns something unreadable', () => {
+  it.each([['plan', null], ['review', [{}]], ['review', 'text'], ['judge', { keep: 'all' }]] as const)('treats it as a failed attempt (%s: %j)', async (role, junk) => {
+    const { verdict, events } = await run(launch, null, { agents: { ...ruleAgents(), [role]: async () => junk } })
+    expect(events.filter((e) => e.type === 'failed').length).toBeGreaterThanOrEqual(MAX_ATTEMPTS)
+    expect(verdict).toBeDefined()
+  })
+})
+
 describe('when every reviewer fails', () => {
   it('still reaches a verdict, and doesn’t pretend the text was checked', async () => {
     const agents = { ...ruleAgents(), review: async () => { throw new Error('down') } }
@@ -99,7 +122,8 @@ describe('when the visitor presses Stop', () => {
     setTimeout(() => stop.abort(), 50)
     await expect(runPipeline(launch, { agents, safetyNet: true, timeout: 5000, onEvent: (e) => events.push(e) }, stop.signal)).rejects.toThrow()
     await new Promise((r) => setTimeout(r, 50))
-    expect(events.some((e) => e.type === 'gave-up')).toBe(false)
+    expect(events.some((e) => e.type === 'gave-up' || e.type === 'failed')).toBe(false)
+    expect(events.filter((e) => e.type === 'cancelled').map((e) => e.agent)).toEqual(['tone'])
   })
 })
 
@@ -119,8 +143,12 @@ describe('when the planner or the judge fails', () => {
 })
 
 describe('without the safety net', () => {
-  it('one crash ends the whole run', async () => {
-    await expect(run(launch, { agent: 'evidence', kind: 'crash-once' }, { safetyNet: false })).rejects.toThrow('503')
+  it('one crash ends the whole run and cancels the healthy agents', async () => {
+    const events: AgentEvent[] = []
+    const agents = withFault(ruleAgents(0.1), { agent: 'evidence', kind: 'crash-once' })
+    await expect(runPipeline(launch, { agents, safetyNet: false, onEvent: (e) => events.push(e) })).rejects.toThrow('503')
+    expect(events.filter((e) => e.type === 'failed').map((e) => e.agent)).toEqual(['evidence'])
+    expect(events.filter((e) => e.type === 'cancelled')).toHaveLength(4)
   })
 
   it('an invented quote reaches the verdict', async () => {
@@ -161,6 +189,38 @@ describe('the rules', () => {
 
   it('keeps decimals and web addresses in one sentence', async () => {
     expect(await review('evidence', 'It is 2.5x faster. See https://example.com/a.b for more.')).toMatchObject([{ quote: 'It is 2.5x faster.' }])
+  })
+
+  it.each([
+    ['tone', 'We store it as JSON, and NASA and GDPR rules apply.'],
+    ['evidence', 'Take it 2 times a day. The photo is 1920 x 1080.'],
+    ['structure', 'The invoice is attached. Please pay by Friday.'],
+    ['consistency', 'Open iPhone settings. The iPhone restarts on Monday, January 18, 2027.'],
+  ] as const)('%s leaves a fine text alone: %s', async (reviewer, text) => {
+    expect(await review(reviewer, text)).toEqual([])
+  })
+
+  it.each([
+    ['structure', 'The library has new hours. The doors open at eight.'],
+    ['consistency', 'Buy an iPhone. The Iphone is new.'],
+    ['consistency', 'See you on Tuesday, January 18, 2027.'],
+    ['consistency', 'See you on Wednesday, 31 February 2027.'],
+    ['tone', 'BUY IT NOW before it ends.'],
+  ] as const)('%s catches: %s', async (reviewer, text) => {
+    expect(await review(reviewer, text)).toHaveLength(1)
+  })
+
+  it('splits sentences where a reader would', () => {
+    expect(sentencesOf('Ask Dr. Lee, e.g. by email.\nShe said “yes.” We left\nearly.')).toEqual(['Ask Dr. Lee, e.g. by email.', 'She said “yes.”', 'We left\nearly.'])
+  })
+
+  it('reports two different problems in the same sentence', async () => {
+    const long = `It is 40% faster because ${'very '.repeat(30)}good.`
+    expect((await run(long)).verdict.findings.map((f) => f.reviewer)).toEqual(expect.arrayContaining(['clarity', 'evidence']))
+  })
+
+  it.each(['', '!!!', 'Това е кратък текст на български език.', '今天天气很好。'])('refuses text it can’t read: %j', async (text) => {
+    await expect(run(text)).rejects.toThrow('only read English')
   })
 
   it('finds little to say about an honest notice', async () => {
