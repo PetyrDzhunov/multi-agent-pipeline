@@ -199,6 +199,8 @@ describe('the rules', () => {
     ['structure', 'The shop is closed on Friday. Don’t hesitate to call.'],
     ['evidence', 'The form is attached.\n\nBest regards,\nSam'],
     ['tone', 'It has an HTTP REST API. Marked CONFIDENTIAL. See the IT HR FAQ PDF.'],
+    ['structure', 'The course starts in June.\n\nThanks!\n\nPlease sign the form by Friday.'],
+    ['clarity', ['Monday', 'Tuesday', 'Wednesday'].map((d) => `${d}: the reading room is open from nine until five`).join('\n')],
     ['clarity', `Bring these:\n${'a red pen\na blue pen\n'.repeat(6)}`],
     ['consistency', 'Open iPhone settings. The iPhone restarts on Monday, January 18, 2027.'],
   ] as const)('%s leaves a fine text alone: %s', async (reviewer, text) => {
@@ -224,12 +226,12 @@ describe('the rules', () => {
     expect((await run(long)).verdict.findings.map((f) => f.reviewer)).toEqual(expect.arrayContaining(['clarity', 'evidence']))
   })
 
-  it.each(['', '!!!', 'Това е кратък текст на български език.', '今天天气很好。', 'Das Büro ist am Freitag nicht offen.', 'La tienda abre a las ocho.'])('refuses text it can’t read: %j', async (text) => {
+  it.each(['', '!!!', 'Това е кратък текст на български език.', '今天天气很好。', 'Das Büro ist am Freitag nicht offen.', 'Unser Büro ist in Berlin und nicht in Bonn.'])('refuses text it can’t read: %j', async (text) => {
     await expect(run(text)).rejects.toThrow('only read English')
     await expect(run(text, { agent: 'planner', kind: 'crash' })).rejects.toThrow('only read English')
   })
 
-  it.each(['Buy now.', 'Office closed Monday 5 May, reopening Tuesday 6 May. Parking garage closed too. Contact reception.'])('reads terse English: %s', async (text) => {
+  it.each(['Buy now.', 'Los Angeles office closed Friday. Contact reception.', 'Breakfast costs 9 dollars per person. Pay online.', 'Office closed Monday 5 May, reopening Tuesday 6 May. Parking garage closed too. Contact reception.'])('reads terse English: %s', async (text) => {
     expect((await run(text)).verdict.decision).toBe('ready')
   })
 
