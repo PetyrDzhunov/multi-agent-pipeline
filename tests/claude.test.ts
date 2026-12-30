@@ -19,6 +19,11 @@ describe('Claude agents, with the API replaced by a stub', () => {
     await expect(plan()).rejects.toBeInstanceOf(FatalError)
   })
 
+  it('passes on the reason the API gives', async () => {
+    answer(400, { type: 'error', error: { type: 'x', message: 'Your credit balance is too low.' } })
+    await expect(plan()).rejects.toThrow('Your credit balance is too low.')
+  })
+
   it.each([429, 500, 529])('lets the graph retry on %i, without retrying itself', async (status) => {
     answer(status, { type: 'error', error: { type: 'x', message: 'no' } })
     const error = await plan().catch((e) => e)

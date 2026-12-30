@@ -1,4 +1,4 @@
-import { Annotation, Command, END, NodeError, Send, START, StateGraph, type LangGraphRunnableConfig } from '@langchain/langgraph'
+import { Annotation, Command, END, isNodeTimeoutError, NodeError, Send, START, StateGraph, type LangGraphRunnableConfig } from '@langchain/langgraph'
 import { FatalError, REVIEWERS, REVIEWER_INFO, type AgentEvent, type AgentId, type Agents, type Finding, type JudgedFinding, type Plan, type Report, type ReviewerId, type Task, type Verdict } from './types.ts'
 
 export type Options = {
@@ -33,6 +33,7 @@ export const isQuoted = (text: string, finding: Finding) => flat(finding.quote) 
 
 const messageOf = (e: unknown) => {
   const error = e instanceof NodeError ? e.error : e
+  if (isNodeTimeoutError(error)) return 'No answer in time'
   return error instanceof Error ? error.message : String(error)
 }
 /** Agents can return anything, whatever their types promise. This keeps the damage inside the attempt that caused it. */
