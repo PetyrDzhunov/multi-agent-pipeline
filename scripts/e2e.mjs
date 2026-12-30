@@ -53,6 +53,8 @@ try {
   await page.getByRole('button', { name: 'Stop' }).click()
   await page.waitForTimeout(300)
   check(await page.getByText('You stopped the run.').isVisible(), 'and Stop ends it')
+  check((await lane('Clarity').innerText()).includes('Cancelled'), 'a stopped agent is not shown as failed')
+  check(await page.getByRole('button', { name: 'Run the pipeline' }).evaluate((b) => b === document.activeElement), 'the keyboard focus moves from Stop to Run')
 
   await run({ agent: 'evidence', kind: 'Crashes once', net: false })
   check(await page.getByText('the whole run went down with it').isVisible(), 'without the safety net one crash ends the run')
@@ -60,6 +62,15 @@ try {
 
   await run({ agent: 'evidence', kind: 'Makes things up', net: false })
   check(await page.getByText('One of these findings is made up.').isVisible(), 'without the safety net an invented finding gets through')
+
+  // Claude, with the API replaced by a stub that is always busy.
+  await page.route('https://api.anthropic.com/**', (route) => route.fulfill({ status: 429, contentType: 'application/json', headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }, body: '{"type":"error","error":{"type":"rate_limit_error","message":"busy"}}' }))
+  await page.getByText('Agents: built-in rules').click()
+  await page.getByLabel('Claude API key').fill('sk-test')
+  await run({})
+  check(await page.getByText('gave up after three tries each').isVisible(), 'when every agent fails, the page says so')
+  check((await lane('Planner').innerText()).includes('Too many requests'), 'and gives the reason')
+  await page.getByLabel('Claude API key').fill('')
 
   await page.setViewportSize({ width: 390, height: 844 })
   check((await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0, 'no sideways scrolling on a phone')

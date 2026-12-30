@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { withFault, type Fault, type FaultKind } from './pipeline/faults.ts'
 import { runPipeline, type RunResult } from './pipeline/graph.ts'
 import { ruleAgents } from './pipeline/rules.ts'
-import { agentName, REVIEWERS, type AgentEvent, type AgentId } from './pipeline/types.ts'
+import { agentName, FatalError, REVIEWERS, type AgentEvent, type AgentId } from './pipeline/types.ts'
 import { SAMPLES } from './samples.ts'
+import { story } from './ui/story.ts'
 import { Timeline } from './ui/Timeline.tsx'
 import { VerdictView } from './ui/VerdictView.tsx'
 
@@ -17,33 +18,13 @@ const KINDS: { kind: FaultKind; name: string }[] = [
   { kind: 'bad-output', name: 'Makes things up' },
 ]
 
-type Run = {
+export type Run = {
   status: 'idle' | 'running' | 'done' | 'failed' | 'stopped'
   text: string; fault: Fault | null; safetyNet: boolean
   events: AgentEvent[]; startedAt: number; now: number
-  result?: RunResult; error?: string
+  result?: RunResult; error?: string; fatal?: boolean
 }
 const IDLE: Run = { status: 'idle', text: '', fault: null, safetyNet: true, events: [], startedAt: 0, now: 0 }
-
-/** Says in one sentence what the chosen fault did to this run. */
-function story({ status, fault, safetyNet, events, error, result }: Run): string {
-  if (status === 'stopped') return 'You stopped the run.'
-  if (status === 'running') return fault?.kind === 'hang' && !safetyNet ? 'Without a time limit, a silent agent holds up everyone after it. Press Stop when you’ve seen enough.' : ''
-  if (status === 'failed') return fault && !safetyNet ? `One agent failed (${error}), and the whole run went down with it. The work of the others is lost.` : error ?? ''
-  if (!fault) return 'Every agent did its job. Now break one and run it again.'
-  const name = agentName(fault.agent)
-  if (!events.some((e) => e.agent === fault.agent)) return `The planner didn’t need ${name} for this text, so breaking it changed nothing. Try the product launch.`
-  if (events.some((e) => e.agent === fault.agent && e.type === 'gave-up')) {
-    return fault.agent === 'planner' ? 'The planner never delivered a usable plan, so the pipeline used its standard one: ask every reviewer.'
-      : fault.agent === 'judge' ? 'The judge never delivered a usable ruling, so the findings are shown as they came in.'
-        : `${name} failed three times. The others carried on, and the verdict names the missing check.`
-  }
-  if (fault.kind === 'bad-output') {
-    return events.some((e) => e.type === 'sent-back') ? `${name} quoted words that aren’t in the text. The judge noticed, sent the report back, and got a corrected one.`
-      : `${name} made something up, and it went straight into the verdict.`
-  }
-  return result?.verdict.status === 'complete' ? `${name} crashed once and succeeded on the second try. The verdict is complete.` : ''
-}
 
 export function App() {
   const [text, setText] = useState(SAMPLES[0].text)
@@ -53,13 +34,17 @@ export function App() {
   const [key, setKey] = useState('')
   const [run, setRun] = useState<Run>(IDLE)
   const stop = useRef<AbortController>(null)
+  const button = useRef<HTMLButtonElement>(null)
   const running = run.status === 'running'
+  const plan = run.events.flatMap((e) => (e.type === 'finished' && e.plan) || []).at(-1)
 
   useEffect(() => {
     if (!running) return
     const timer = setInterval(() => setRun((r) => (r.status === 'running' ? { ...r, now: performance.now() - r.startedAt } : r)), 50)
     return () => clearInterval(timer)
   }, [running])
+  // Run and Stop replace each other, which would otherwise drop the keyboard focus.
+  useEffect(() => { if (run.startedAt && document.activeElement === document.body) button.current?.focus({ preventScroll: true }) }, [running])
   useEffect(() => () => stop.current?.abort(), [])
 
   async function start() {
@@ -79,7 +64,7 @@ export function App() {
       }, controller.signal)
       end({ status: 'done', result })
     } catch (e) {
-      end(controller.signal.aborted ? { status: 'stopped' } : { status: 'failed', error: e instanceof Error ? e.message : String(e) })
+      end(controller.signal.aborted ? { status: 'stopped' } : { status: 'failed', error: e instanceof Error ? e.message : String(e), fatal: e instanceof FatalError })
     }
   }
 
@@ -115,8 +100,8 @@ export function App() {
           </fieldset>
           <div className="go">
             {/* Keys keep these two separate buttons. Sharing one, a click on Stop would also submit the form. */}
-            {running ? <button key="stop" type="button" className="run" onClick={() => stop.current?.abort()}>Stop</button>
-              : <button key="run" className="run" disabled={!text.trim()}>Run the pipeline</button>}
+            {running ? <button ref={button} key="stop" type="button" className="run" onClick={() => stop.current?.abort()}>Stop</button>
+              : <button ref={button} key="run" className="run" disabled={!text.trim()}>Run the pipeline</button>}
             <details>
               <summary>{key.trim() ? 'Agents: Claude' : 'Agents: built-in rules'}</summary>
               <p>Without a key, the agents are simple rules that really read your text, slowed down so you can follow them. Add a Claude API key and Claude Haiku 5.5 plays the same roles.</p>
@@ -128,7 +113,7 @@ export function App() {
         </form>
 
         <p className={`story ${run.status}`} role="status">{story(run)}</p>
-        <Timeline events={run.events} now={run.now} over={run.status !== 'running' && run.status !== 'idle'} broken={run.status === 'idle' ? null : run.fault?.agent ?? null} plan={run.result?.plan} />
+        <Timeline events={run.events} now={run.now} over={run.status !== 'running' && run.status !== 'idle'} broken={run.status === 'idle' ? null : run.fault?.agent ?? null} plan={plan} />
         {run.result && <VerdictView result={run.result} text={run.text} />}
 
         <section className="how">
@@ -136,7 +121,7 @@ export function App() {
           <table>
             <thead><tr><th>What fails</th><th>With the safety net</th><th>Without it</th></tr></thead>
             <tbody>
-              <tr><th>An agent crashes once</th><td>It’s tried again, up to three times.</td><td>The whole run ends.</td></tr>
+              <tr><th>An agent crashes once</th><td>It gets up to two more tries.</td><td>The whole run ends.</td></tr>
               <tr><th>An agent never answers</th><td>Each try has a time limit, then counts as a crash.</td><td>The run waits forever.</td></tr>
               <tr><th>A reviewer is down</th><td>The others finish. The verdict names the missing check.</td><td>The whole run ends.</td></tr>
               <tr><th>A reviewer makes things up</th><td>Every quote is compared with the text. The report goes back once, then the finding is thrown out.</td><td>The invented finding is in the verdict.</td></tr>

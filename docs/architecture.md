@@ -25,18 +25,19 @@ An agent is a function with a fixed input and output (`Agents` in `types.ts`). `
 | `retryPolicy` | LangGraph | Three attempts, waiting 0.6 s and then 1.2 s |
 | `timeout` | LangGraph | Aborts one attempt: 2 s for rules, 60 s for Claude (20 s when you make an agent hang) |
 | `errorHandler` | LangGraph | Runs after the last attempt and writes a fallback to the state |
-| Checking the output | This project | Unknown reviewers, invented quotes and rulings on findings that don't exist are rejected |
+| Checking the output | This project | Unknown reviewers, invented quotes and rulings on findings that don't exist are rejected, and so is output with the wrong shape |
 
 Some choices behind that:
 
 - **Failure is data.** A failed reviewer writes a `failed` report, so the judge knows what's missing.
 - **The decision is made in code.** The judge agent picks findings and writes the summary. Whether the text is "ready" follows from what's left, and it can't be if a check is missing.
+- **Good work survives.** If a reviewer can't correct its report, the findings that hold up are kept and the invented ones are thrown out.
 - **Some errors aren't retried.** A rejected API key would fail every agent, so it ends the run at once.
 - **Handlers name the next step.** In LangGraph.js 1.8, an error handler doesn't inherit the edges of the node it stands in for. Each one returns a `Command` with a `goto`. Without it, a failed planner ends the run without an error.
 
 ## Limits
 
 - Matching quotes shows that a problem is about words in the text. It doesn't show that the problem is real. That's what the judge agent is for.
-- The rules are simple and only know English.
+- The rules are simple and only know English. Text they can't read ends the run instead of passing every check.
 - Nothing is saved, so a run can't continue after the page is closed.
 - With Claude, a run with every reviewer takes 7 calls, and at most 36 if everything needs every retry.

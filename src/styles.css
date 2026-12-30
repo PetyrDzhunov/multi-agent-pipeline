@@ -1,13 +1,13 @@
 :root {
   color-scheme: light;
-  --bg: #f3f6f5; --surface: #fff; --ink: #13201f; --ink-2: #50605e; --line: #d5dedc; --line-2: #a9b8b5;
+  --bg: #f3f6f5; --surface: #fff; --ink: #13201f; --ink-2: #50605e; --line: #d5dedc; --line-2: #7b8d89;
   --go: #0b7a75; --on-go: #fff; --fail: #c8401f; --on-fail: #fff; --back: #8a5a00; --fail-bg: #fdece6;
   font-family: 'Schibsted Grotesk Variable', system-ui, sans-serif; font-size: 17px; line-height: 1.5; color: var(--ink); background: var(--bg);
 }
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --bg: #0f1716; --surface: #182322; --ink: #e8efee; --ink-2: #a2b3b0; --line: #2b3a38; --line-2: #526562;
+    --bg: #0f1716; --surface: #182322; --ink: #e8efee; --ink-2: #a2b3b0; --line: #2b3a38; --line-2: #6f8581;
     --go: #4cc4bb; --on-go: #06211f; --fail: #ff8562; --on-fail: #2e0c02; --back: #e3b04b; --fail-bg: #3a1c13;
   }
 }
@@ -61,8 +61,8 @@ input[type='radio'], input[type='checkbox'] { accent-color: var(--go); width: 1.
 .who em { font-style: normal; font-size: 0.74rem; font-weight: 600; color: var(--fail); border: 1px solid currentColor; border-radius: 4px; padding: 0 0.3rem; margin-left: 0.45rem; white-space: nowrap; }
 .track { position: relative; height: 28px; background: var(--bg); border-radius: 4px; }
 .bar { position: absolute; top: 0; bottom: 0; min-width: 3px; border-radius: 4px; background: var(--go); color: var(--on-go); font-style: normal; font-size: 0.76rem; font-weight: 650; line-height: 28px; padding-left: 0.4rem; overflow: hidden; white-space: nowrap; }
-.bar.running { opacity: 0.7; }
-.bar.stopped { background: var(--line-2); }
+.bar.running { border-radius: 4px 0 0 4px; }
+.bar.stopped { background: var(--line-2); color: transparent; }
 .bar.failed { background: var(--fail); color: var(--on-fail); }
 .bar.sent-back { background: transparent; border: 2px dashed var(--back); color: var(--back); line-height: 24px; }
 .note { font-size: 0.85rem; line-height: 1.3; color: var(--ink-2); }
@@ -78,6 +78,7 @@ input[type='radio'], input[type='checkbox'] { accent-color: var(--go); width: 1.
 .gaps { margin-top: 1rem; font-size: 0.95rem; }
 .gaps li { border-top: 1px solid var(--line-2); padding: 0.7rem 0; }
 .alarm { background: var(--fail-bg); padding: 0.8rem 1rem; border-radius: 6px; }
+.findings li, .gaps, .note, .ruling > p { overflow-wrap: anywhere; }
 .findings li { padding: 0.9rem 0; border-top: 1px solid var(--line-2); font-size: 0.95rem; }
 .findings li.fake { background: var(--fail-bg); padding-inline: 1rem; border-radius: 6px; }
 .from { font-size: 0.85rem; color: var(--ink-2); }

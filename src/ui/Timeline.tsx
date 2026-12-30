@@ -2,11 +2,11 @@ import { agentName, REVIEWERS, REVIEWER_INFO, type AgentEvent, type AgentId, typ
 import { laneOf, type Bar } from './lanes.ts'
 
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`
-const OUTCOME = { running: 'working', ok: 'finished', failed: 'failed', 'sent-back': 'sent back by the judge', stopped: 'stopped' }
+const OUTCOME = { running: 'working', ok: 'finished', failed: 'failed', 'sent-back': 'sent back by the judge', stopped: 'cancelled' }
 
 function labelOf(bar: Bar, only: boolean) {
   if (bar.outcome === 'sent-back') return 'Sent back'
-  if (bar.outcome === 'failed') return `✕ Try ${bar.attempt}`
+  if (bar.outcome === 'failed') return `✕ ${bar.attempt}`
   if (bar.attempt > 1) return `Try ${bar.attempt}`
   return only || bar.to === null ? '' : 'Again'
 }

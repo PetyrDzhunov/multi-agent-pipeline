@@ -15,9 +15,10 @@ export function laneOf(agent: AgentId, events: AgentEvent[], endedAt: number | n
       lane.note = e.attempt > 1 ? `Trying again (${e.attempt} of 3)` : e.round ? (agent === 'judge' ? 'Judging again' : 'Correcting its report') : 'Working'
     } else if (e.type === 'gave-up') {
       lane.state = 'failed'
-      lane.note = `Gave up after ${e.attempt} tries. ${e.note}.`
+      lane.note = `Gave up after ${e.attempt} tries: ${e.error}. ${e.note}.`
     } else if (last) {
-      if (e.type === 'sent-back') { last.outcome = 'sent-back'; lane.note = `Sent back. ${e.note}.` }
+      if (e.type === 'cancelled') { last.to = e.at; last.outcome = 'stopped'; lane.state = 'idle'; lane.note = 'Cancelled when the run ended' }
+      else if (e.type === 'sent-back') { last.outcome = 'sent-back'; lane.note = `Sent back. ${e.note}.` }
       else {
         last.to = e.at
         last.outcome = e.type === 'finished' ? 'ok' : 'failed'
@@ -30,7 +31,7 @@ export function laneOf(agent: AgentId, events: AgentEvent[], endedAt: number | n
   const last = lane.bars.at(-1)
   if (last?.outcome === 'running' && endedAt !== null) {
     last.outcome = 'stopped'; last.to = endedAt
-    lane.state = 'idle'; lane.note = 'Stopped before it finished'
+    lane.state = 'idle'; lane.note = 'Cancelled when the run ended'
   }
   return lane
 }

@@ -8,7 +8,7 @@ Paste a text. A planner picks the reviewers it needs, they work at the same time
 
 | What fails | With the safety net | Without it |
 |---|---|---|
-| An agent crashes once | It's tried again, up to three times | The whole run ends |
+| An agent crashes once | It gets up to two more tries | The whole run ends |
 | An agent never answers | Each try has a time limit, then counts as a crash | The run waits forever |
 | A reviewer is down | The others finish, and the verdict names the missing check | The whole run ends |
 | A reviewer makes things up | Its report goes back once, then the finding is thrown out | The invented finding is in the verdict |
