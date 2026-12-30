@@ -7,10 +7,10 @@ import { agentName, FatalError, REVIEWERS, type Agents, type Finding, type Revie
 
 const ABBREVIATION_RE = /\b(?:(?:Dr|Mr|Mrs|Ms|Prof|St|vs|approx|e\.g|i\.e)\.|(?:a\.m|p\.m|Inc|Ltd|Co|etc)\.(?=\s+\p{Ll}))/gu
 const DOT = '\u0001'
-/** Email text is often wrapped: a long line without a full stop, carried on by a small letter or a digit. */
+/** Email text is often wrapped: a long line without a full stop, carried on by a small letter. */
 const unwrap = (text: string) => text.split(/\n\s*\n/).flatMap((block) => block.split('\n').reduce<string[]>((lines, line) => {
   const last = lines.at(-1)
-  const wrapped = last !== undefined && last.split('\n').at(-1)!.trim().length >= 45 && !/[.!?:;]["”’')]*\s*$/.test(last) && /^\s*(?:\p{Ll}|\d+(?![.)]\s))/u.test(line)
+  const wrapped = last !== undefined && last.split('\n').at(-1)!.trim().length >= 45 && !/[.!?:;]["”’')]*\s*$/.test(last) && /^\s*\p{Ll}/u.test(line)
   return wrapped ? [...lines.slice(0, -1), `${last}\n${line}`] : [...lines, line]
 }, []))
 export const sentencesOf = (text: string) => unwrap(text).flatMap((line) =>
@@ -31,8 +31,14 @@ const HYPE_RE = /(?<![\p{L}-])(?:revolutionary|game[- ]chang(?:er|ing)|amazing|i
 const DOWN_RE = /\b(?:obviously|of course|everyone knows|as you should know|simply|just)\b/giu
 /** Words that tell the reader what to do. It would rather miss a missing next step than nag about one that's there. */
 const NEXT_STEP_RE = /\b(?:e-?mail|contact|call|reply|visit|register|sign up|get in touch|let (?:us|me) know)\b|(?:^|[,;:–-]\s*|\b(?:please|kindly|and|then|or|to|must|should|can|could|now|just)\s+)(?:sign|try|start|download|join|book|apply|update|read|open|ask|send|get|pay|click|tap|choose|pick|bring|check|see|tell|order|buy|use|follow|talk|write|share|go|come|find|learn|vote|subscribe|add|create|make|take|meet|watch|look|install|log|fill|save|request|donate|enter|renew|confirm|submit)\b/iu
-/** "Best regards" and the short lines after it are not part of the message. */
-const withoutSignature = (text: string) => text.replace(/\n[ \t]*(?:(?:best|kind|warm|many)[ \t]+)?(?:regards|wishes|sincerely|thanks|thank you|cheers|best)[ \t]*[,.!]?[ \t]*(?:\n+[^\n.!?]{1,60}){0,5}\s*$/i, '')
+const SIGN_OFF_RE = /^(?:(?:best|kind|warm|many) )?(?:regards|wishes|sincerely|thanks|thank you|cheers|best)[,.!]?$/i
+/** "Best regards" and the few short lines after it are not part of the message. */
+function withoutSignature(text: string) {
+  const lines = text.trimEnd().split('\n').map((line) => line.trim())
+  const at = lines.findLastIndex((line) => SIGN_OFF_RE.test(line))
+  const rest = lines.slice(at + 1).filter(Boolean)
+  return at < 1 || rest.length > 5 || rest.some((line) => wordsOf(line).length > 5) ? text : lines.slice(0, at).join('\n')
+}
 /** Long words in capitals, or common sales words. Short ones are usually abbreviations, such as NASA or GDPR. */
 const SHOUT_RE = /!{2,}|(?<!\p{L})(?:(?!CONFIDENTIAL|DISCLAIMER)\p{Lu}{9,}|FREE|SALE|BEST|AMAZING|HURRY|ONLY|TODAY|NEVER|ALWAYS|EVERY|HUGE)(?!\p{L})|(?<!\p{L})(?=(?:\p{Lu}+\s+)*(?:THE|YOU|YOUR|THIS|NOT|NOW|AND|BUY|GET|ALL|NEW|ARE|TO|FOR)(?!\p{L}))\p{Lu}{2,}(?:\s+\p{Lu}{2,}){2,}(?!\p{L})/u
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
@@ -58,7 +64,8 @@ const unique = (words: string[]) => [...new Map(words.map((w) => [w.toLowerCase(
 const check: Record<ReviewerId, (text: string) => Finding[]> = {
   clarity: (text) => [
     ...sentencesOf(text).filter((s) => wordsOf(s).length > 28).map((quote): Finding => ({
-      quote, severity: 'high', problem: `This sentence has ${wordsOf(quote).length} words, so readers lose the thread.`, fix: 'Split it into two or three sentences.',
+      // Lines that were joined might be a list, so that is only a hint.
+      quote, severity: quote.includes('\n') ? 'low' : 'high', problem: `This sentence has ${wordsOf(quote).length} words, so readers lose the thread.`, fix: 'Split it into two or three sentences.',
     })),
     ...unique(matches(text, JARGON_RE)).map((quote): Finding => ({
       quote, severity: 'low', problem: 'This is jargon.', fix: `Try “${JARGON[quote.toLowerCase()]}”.`,
@@ -100,12 +107,12 @@ const check: Record<ReviewerId, (text: string) => Finding[]> = {
 }
 
 const ENGLISH_RE = /\b(?:the|a|is|are|was|to|of|and|you|your|we|our|for|in|it|with|be|this|that|at|by|not|from|will|have|has|as|i)\b/gi
-const OTHER_RE = /(?<!\p{L})(?:der|das|und|ist|nicht|eine|wir|sie|für|le|les|des|est|une|et|pour|nous|el|una|para|con|por|il|che|di|sono|não|uma|het|een|och|är|nie|jest|bir|ve)(?!\p{L})/giu
+const OTHER_RE = /(?<!\p{L})(?:der|das|und|ist|nicht|eine|wir|sie|für|le|les|des|est|une|et|pour|nous|el|una|para|con|por|il|che|di|sono|não|uma|het|een|och|är|nie|jest|bir|ve)(?!\p{L})/gu
 /** Without this, a text the rules can't read would pass every check and be called ready. */
 function mustBeEnglish(text: string) {
   const latin = matches(text, /\p{Script=Latin}/gu).length, other = matches(text, /[^\p{Script=Latin}\P{L}]/gu).length
   const foreign = unique(matches(text, OTHER_RE)).length, english = unique(matches(text, ENGLISH_RE)).length
-  // One foreign word can be a name, such as El Paso. Two, and more than the English ones, can't.
+  // Only words in small letters count, because names such as El Paso and Des Moines are fine.
   if (latin < 2 || other > latin || (foreign > 1 && foreign > english)) {
     throw new FatalError('The built-in rules only read English, and this doesn’t look like English text.')
   }
