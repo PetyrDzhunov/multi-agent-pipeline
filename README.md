@@ -2,6 +2,8 @@
 
 Paste a text. A planner picks the reviewers it needs, they work at the same time, and a judge checks what they say. Then break any agent and watch what the others do. Built with [LangGraph](https://github.com/langchain-ai/langgraphjs), it runs in your browser, with no server and no API key.
 
+**[Open the live demo](https://multi-agent-pipeline-jdzl.onrender.com/)** · [How it works](docs/architecture.md)
+
 ![Evidence fails three times, the other reviewers finish, and the verdict names the missing check](docs/screenshot.png)
 
 ## What happens when an agent fails
