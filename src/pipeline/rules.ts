@@ -5,10 +5,15 @@
 import { nap } from './nap.ts'
 import { agentName, FatalError, REVIEWERS, type Agents, type Finding, type ReviewerId } from './types.ts'
 
-const ABBREVIATION_RE = /\b(?:Dr|Mr|Mrs|Ms|Prof|St|vs|approx|e\.g|i\.e)\./g
+const ABBREVIATION_RE = /\b(?:(?:Dr|Mr|Mrs|Ms|Prof|St|vs|approx|e\.g|i\.e)\.|(?:a\.m|p\.m|Inc|Ltd|Co|etc)\.(?=\s+\p{Ll}))/gu
 const DOT = '\u0001'
-/** A line break ends a sentence unless the next line carries on in lower case. */
-export const sentencesOf = (text: string) => text.split(/\n\s*\n|\n(?!\s*\p{Ll})/u).flatMap((line) =>
+/** Email text is often wrapped, so a break after a long line without a full stop doesn't end the sentence. */
+const unwrap = (text: string) => text.split(/\n\s*\n/).flatMap((block) => block.split('\n').reduce<string[]>((lines, line) => {
+  const last = lines.at(-1)
+  const wrapped = last !== undefined && last.split('\n').at(-1)!.trim().length >= 45 && !/[.!?:;]["”’')]*\s*$/.test(last) && !/^\s*(?:[-*•]|\d+[.)])\s/.test(line)
+  return wrapped ? [...lines.slice(0, -1), `${last}\n${line}`] : [...lines, line]
+}, []))
+export const sentencesOf = (text: string) => unwrap(text).flatMap((line) =>
   line.replace(ABBREVIATION_RE, (m) => m.replaceAll('.', DOT)).match(/.+?(?:[.!?]+["”’')]*(?=\s|$)|$)/gsu) ?? [])
   .map((s) => s.replaceAll(DOT, '.').trim()).filter((s) => /[\p{L}\d]/u.test(s))
 const wordsOf = (s: string) => s.match(/[\p{L}\d][\p{L}\d'’-]*/gu) ?? []
@@ -20,14 +25,16 @@ const JARGON: Record<string, string> = {
   stakeholders: 'the people involved', deliverables: 'results', 'best-in-class': 'very good', 'end-to-end': 'complete',
 }
 const JARGON_RE = new RegExp(`(?<![\\p{L}-])(?:${Object.keys(JARGON).join('|')})(?![\\p{L}-])`, 'giu')
-const CLAIM_RE = /\d+(?:[.,]\d+)?(?:\s?%|\s?percent\b|x\b|\s?times (?:as|more|less|faster|better|cheaper|quicker|easier|higher|lower|bigger|smaller)\b)|\b(?:fastest|best|leading|proven|guaranteed?|everyone|always|never|number one|most (?:popular|advanced|trusted|secure))\b/iu
+const CLAIM_RE = /\d+(?:[.,]\d+)?(?:\s?%|\s?percent\b|x\b|\s?times (?:as|more|less|faster|better|cheaper|quicker|easier|higher|lower|bigger|smaller)\b)|\b(?:fastest|best(?! regards| wishes)|leading|proven|guaranteed?|everyone|always|never|number one|most (?:popular|advanced|trusted|secure))\b/iu
 const SOURCE_RE = /https?:\/\/|\b(?:according to|source:|survey|study|benchmark|we measured|measured (?:in|on|with|over)|report by)\b/iu
 const HYPE_RE = /(?<![\p{L}-])(?:revolutionary|game[- ]chang(?:er|ing)|amazing|incredible|unbelievable|world-class|cutting-edge|insane|mind-blowing)(?![\p{L}-])/giu
 const DOWN_RE = /\b(?:obviously|of course|everyone knows|as you should know|simply|just)\b/giu
-/** An instruction to the reader: a verb that opens a sentence or a clause. "The doors open at eight" is not one. */
-const NEXT_STEP_RE = /(?:^|[,;:–-]\s*|\b(?:please|and|then|or|you can|you could|now)\s+)(?:sign|try|start|contact|email|e-mail|reply|call|visit|download|register|join|book|apply|update|read|open|ask|send|let|get|pay|click|tap|choose|pick|bring|check|see|tell|order|buy|use|follow|talk|write|share|go|come|find|learn|vote|subscribe|add|create|make|take|meet|watch|look|install|log|fill|save|request|donate|enter|renew|confirm|submit)\b/iu
+/** Words that tell the reader what to do. It would rather miss a missing next step than nag about one that's there. */
+const NEXT_STEP_RE = /\b(?:e-?mail|contact|call|reply|visit|register|sign up|get in touch|let (?:us|me) know)\b|(?:^|[,;:–-]\s*|\b(?:please|kindly|and|then|or|to|must|should|can|could|now|just)\s+)(?:sign|try|start|download|join|book|apply|update|read|open|ask|send|get|pay|click|tap|choose|pick|bring|check|see|tell|order|buy|use|follow|talk|write|share|go|come|find|learn|vote|subscribe|add|create|make|take|meet|watch|look|install|log|fill|save|request|donate|enter|renew|confirm|submit)\b/iu
+/** "Best regards" and the lines after it are not part of the message. */
+const withoutSignature = (text: string) => text.replace(/\n\s*(?:(?:best|kind|warm|many)\s+)?(?:regards|wishes|sincerely|thanks|thank you|cheers|best)\s*[,.!]?\s*(?:\n[\s\S]{0,200})?$/i, '')
 /** Long words in capitals, or common sales words. Short ones are usually abbreviations, such as NASA or GDPR. */
-const SHOUT_RE = /!{2,}|(?<!\p{L})(?:\p{Lu}{9,}|FREE|SALE|BEST|AMAZING|HURRY|ONLY|TODAY|NEVER|ALWAYS|EVERY|HUGE)(?!\p{L})|(?<!\p{L})\p{Lu}{2,}(?:\s+\p{Lu}{2,}){2,}(?!\p{L})/u
+const SHOUT_RE = /!{2,}|(?<!\p{L})(?:(?!CONFIDENTIAL|DISCLAIMER)\p{Lu}{9,}|FREE|SALE|BEST|AMAZING|HURRY|ONLY|TODAY|NEVER|ALWAYS|EVERY|HUGE)(?!\p{L})|(?<!\p{L})(?=(?:\p{Lu}+\s+)*(?:THE|YOU|YOUR|THIS|NOT|NOW|AND|BUY|GET|ALL|NEW|ARE|TO|FOR)(?!\p{L}))\p{Lu}{2,}(?:\s+\p{Lu}{2,}){2,}(?!\p{L})/u
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const day = `\\b(?<day>${DAYS.join('|')}),? `, month = `(?<month>${MONTHS.join('|')})`, date = '(?<date>\\d{1,2})(?:st|nd|rd|th)?'
@@ -65,10 +72,10 @@ const check: Record<ReviewerId, (text: string) => Finding[]> = {
     const long = paragraphs.filter((p) => wordsOf(p).length > 70).map((p): Finding => ({
       quote: sentencesOf(p)[0], severity: 'low', problem: `The paragraph that starts here has ${wordsOf(p).length} words.`, fix: 'Break it where the topic changes.',
     }))
-    const ending = sentencesOf(text).slice(-2)
+    const ending = sentencesOf(withoutSignature(text)).slice(-2)
     const last = ending.at(-1)
     return last && !ending.some((s) => NEXT_STEP_RE.test(s))
-      ? [...long, { quote: last, severity: 'high', problem: 'The text ends without telling readers what to do next.', fix: 'End with one clear action.' }]
+      ? [...long, { quote: last, severity: 'low', problem: 'The text ends without telling readers what to do next.', fix: 'End with one clear action.' }]
       : long
   },
   tone: (text) => [
@@ -92,8 +99,15 @@ const check: Record<ReviewerId, (text: string) => Finding[]> = {
   ],
 }
 
-const ENGLISH_RE = /\b(?:the|an?|is|are|was|to|of|and|you|your|we|our|for|in|it|on|with|be|this|that|at|by|not|from)\b/i
-const looksEnglish = (text: string) => ENGLISH_RE.test(text) || (/[a-z]{2}/i.test(text) && !/[^\p{Script=Latin}\P{L}]/u.test(text) && wordsOf(text).length < 12)
+const ENGLISH_RE = /\b(?:the|an|is|are|was|to|of|and|you|your|we|our|for|it|on|with|be|this|that|at|by|not|from|will|have)\b/gi
+const OTHER_RE = /(?<!\p{L})(?:der|die|das|und|ist|nicht|ein|eine|wir|für|le|la|les|des|est|une|et|pour|nous|el|los|las|es|una|para|con|por|il|che|per|di|sono|não|uma|het|een|van)(?!\p{L})/giu
+/** Without this, a text the rules can't read would pass every check and be called ready. */
+function mustBeEnglish(text: string) {
+  const latin = matches(text, /\p{Script=Latin}/gu).length, other = matches(text, /[^\p{Script=Latin}\P{L}]/gu).length
+  if (latin < 2 || other > latin || matches(text, OTHER_RE).length > matches(text, ENGLISH_RE).length) {
+    throw new FatalError('The built-in rules only read English, and this doesn’t look like English text.')
+  }
+}
 
 /** Rules answer in under a millisecond, so the page slows them down to make the order visible. */
 const PACE: Record<string, number> = { planner: 700, clarity: 1000, evidence: 1500, structure: 800, tone: 1250, consistency: 600, judge: 900 }
@@ -102,8 +116,7 @@ export function ruleAgents(speed = 0): Agents {
   return {
     async plan(text, signal) {
       await nap(PACE.planner * speed, signal)
-      // Without this, a text the rules can't read would pass every check and be called ready.
-      if (!looksEnglish(text)) throw new FatalError('The built-in rules only read English, and this doesn’t look like English text.')
+      mustBeEnglish(text)
       const needed: Record<ReviewerId, [boolean, string, string]> = {
         clarity: [true, 'Every text needs to be easy to follow.', ''],
         evidence: [CLAIM_RE.test(text), 'The text makes claims. Check that each one has a source.', 'It makes no claims that need a source.'],
@@ -118,6 +131,8 @@ export function ruleAgents(speed = 0): Agents {
     },
     async review(task, signal) {
       await nap(PACE[task.reviewer] * speed, signal)
+      // The planner checks this too, but it may have been replaced by the standard plan.
+      mustBeEnglish(task.text)
       return check[task.reviewer](task.text)
     },
     async judge(_text, findings, unchecked, signal) {

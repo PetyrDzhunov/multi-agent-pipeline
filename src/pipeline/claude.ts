@@ -17,6 +17,9 @@ const RulingSchema = z.object({ keep: z.array(z.int()), summary: z.string() })
 
 const BAD_KEY = 'That key was not accepted. Check that you copied all of it.'
 
+/** The API says what is wrong, for example that the account has no credit left. */
+const reasonOf = (e: InstanceType<typeof Anthropic.APIError>) => (e.error as { error?: { message?: string } } | undefined)?.error?.message ?? 'no reason given'
+
 function readAs<T extends z.ZodType>(schema: T, text: string): z.infer<T> {
   try { return schema.parse(JSON.parse(text)) } catch { throw new Error('Claude’s answer wasn’t in the agreed format') }
 }
@@ -54,7 +57,7 @@ export function claudeAgents(apiKey: string): Agents {
       if (e instanceof Anthropic.APIConnectionError) throw new Error('Could not reach the Claude API')
       if (e instanceof Anthropic.APIError && e.status) {
         // Other 4xx errors, such as an empty account, would come back the same for every agent.
-        if (e.status < 500 && e.status !== 408 && e.status !== 409) throw new FatalError(`Claude rejected the request (${e.status}). Check your account in the Claude Console.`)
+        if (e.status < 500 && e.status !== 408 && e.status !== 409) throw new FatalError(`Claude rejected the request (${e.status}): ${reasonOf(e)}`)
         throw new Error(`The Claude API is having trouble (${e.status})`)
       }
       throw e

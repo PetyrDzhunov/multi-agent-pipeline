@@ -53,7 +53,7 @@ describe('when a reviewer fails', () => {
   it.each(['crash', 'hang'] as const)('gives up after three attempts (%s), keeps the others, and says what is missing', async (kind) => {
     const { verdict, reports, of } = await run(launch, { agent: 'evidence', kind })
     expect(of('evidence', 'failed')).toHaveLength(MAX_ATTEMPTS)
-    expect(of('evidence', 'gave-up')).toHaveLength(1)
+    expect(of('evidence', 'gave-up')).toMatchObject([{ error: kind === 'hang' ? 'No answer in time' : 'Service unavailable (503)' }])
     expect(of('tone', 'started')).toHaveLength(1)
     expect(reports.evidence?.status).toBe('failed')
     expect(verdict).toMatchObject({ status: 'partial', unchecked: ['evidence'] })
@@ -195,6 +195,11 @@ describe('the rules', () => {
     ['tone', 'We store it as JSON, and NASA and GDPR rules apply.'],
     ['evidence', 'Take it 2 times a day. The photo is 1920 x 1080.'],
     ['structure', 'The invoice is attached. Please pay by Friday.'],
+    ['structure', 'The form is attached. You must sign it by Friday.\n\nBest regards,\nSam Lee\nOffice Manager'],
+    ['structure', 'The shop is closed on Friday. Don’t hesitate to call.'],
+    ['evidence', 'The form is attached.\n\nBest regards,\nSam'],
+    ['tone', 'It has an HTTP REST API. Marked CONFIDENTIAL. See the IT HR FAQ PDF.'],
+    ['clarity', `Bring these:\n${'a red pen\na blue pen\n'.repeat(6)}`],
     ['consistency', 'Open iPhone settings. The iPhone restarts on Monday, January 18, 2027.'],
   ] as const)('%s leaves a fine text alone: %s', async (reviewer, text) => {
     expect(await review(reviewer, text)).toEqual([])
@@ -211,7 +216,7 @@ describe('the rules', () => {
   })
 
   it('splits sentences where a reader would', () => {
-    expect(sentencesOf('Ask Dr. Lee, e.g. by email.\nShe said “yes.” We left\nearly.')).toEqual(['Ask Dr. Lee, e.g. by email.', 'She said “yes.”', 'We left\nearly.'])
+    expect(sentencesOf('Ask Dr. Lee, e.g. by email.\nShe said “yes.” We left at 9 a.m. and drove home through the whole city\n20 minutes later.')).toEqual(['Ask Dr. Lee, e.g. by email.', 'She said “yes.”', 'We left at 9 a.m. and drove home through the whole city\n20 minutes later.'])
   })
 
   it('reports two different problems in the same sentence', async () => {
@@ -219,8 +224,13 @@ describe('the rules', () => {
     expect((await run(long)).verdict.findings.map((f) => f.reviewer)).toEqual(expect.arrayContaining(['clarity', 'evidence']))
   })
 
-  it.each(['', '!!!', 'Това е кратък текст на български език.', '今天天气很好。'])('refuses text it can’t read: %j', async (text) => {
+  it.each(['', '!!!', 'Това е кратък текст на български език.', '今天天气很好。', 'Das Büro ist am Freitag nicht offen.', 'La tienda abre a las ocho.'])('refuses text it can’t read: %j', async (text) => {
     await expect(run(text)).rejects.toThrow('only read English')
+    await expect(run(text, { agent: 'planner', kind: 'crash' })).rejects.toThrow('only read English')
+  })
+
+  it.each(['Buy now.', 'Office closed Monday 5 May, reopening Tuesday 6 May. Parking garage closed too. Contact reception.'])('reads terse English: %s', async (text) => {
+    expect((await run(text)).verdict.decision).toBe('ready')
   })
 
   it('finds little to say about an honest notice', async () => {
